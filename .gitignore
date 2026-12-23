@@ -1,0 +1,50 @@
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated & build files
+/build
+**/build/
+/captures
+.gradle/
+.externalNativeBuild
+.cxx
+
+# Local configuration (SDK path, local API keys/URLs)
+/local.properties
+local.properties
+
+# Android Studio / IntelliJ
+*.iml
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/deploymentTargetDevices.xml
+/.idea/deviceExplorer.xml
+/.idea/vcs.xml
+/.idea/gradle.xml
+/.idea/encodings.xml
+/.idea/jarRepositories.xml
+/.idea/editor.xml
+/.idea/.name
+
+# Signing keys & secrets
+*.jks
+*.keystore
+keystore.properties
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
