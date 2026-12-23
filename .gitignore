@@ -22,6 +22,9 @@
 /local.properties
 local.properties
 
+# Architecture
+ARCHITECTURE.md
+
 # Android Studio / IntelliJ
 *.iml
 /.idea/caches
