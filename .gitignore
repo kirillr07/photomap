@@ -24,20 +24,7 @@ local.properties
 
 # Android Studio / IntelliJ
 *.iml
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-/.idea/deploymentTargetDevices.xml
-/.idea/deviceExplorer.xml
-/.idea/vcs.xml
-/.idea/gradle.xml
-/.idea/encodings.xml
-/.idea/jarRepositories.xml
-/.idea/editor.xml
-/.idea/.name
+.idea/
 
 # Signing keys & secrets
 *.jks
