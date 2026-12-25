@@ -6,7 +6,7 @@
 *.cmd text eol=crlf
 
 # Executable Gradle script for Linux/macOS
-gradlew text eol=lf chmod=+x
+gradlew text eol=lf
 
 # Do not touch binary files or signing keys
 *.png binary
