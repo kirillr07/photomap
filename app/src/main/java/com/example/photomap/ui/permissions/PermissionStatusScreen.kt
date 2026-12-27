@@ -18,12 +18,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,8 +39,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.photomap.BuildConfig
+import com.example.photomap.ui.state.MapUiState
+import com.example.photomap.ui.state.MapViewModel
 import com.example.photomap.ui.theme.PhotomapTheme
+import java.util.Locale
 
 /**
  * Временный экран диагностики runtime-разрешений и конфигурации `BuildConfig.MAP_STYLE_URL`.
@@ -62,8 +69,21 @@ fun PermissionStatusScreen(modifier: Modifier = Modifier) {
         permissionState = PhotoPermissions.checkState(context)
     }
 
+    val viewModel: MapViewModel = viewModel(
+        factory = remember(context) { MapViewModel.factory(context) },
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Автоматически запускаем первую индексацию, как только выдан доступ к галерее
+    LaunchedEffect(permissionState.canReadPhotos, permissionState.hasMediaLocation) {
+        if (permissionState.canReadPhotos && !uiState.hasIndexedOnce && !uiState.isIndexing) {
+            viewModel.startIndexing(permissionState.hasMediaLocation)
+        }
+    }
+
     PermissionStatusContent(
         state = permissionState,
+        uiState = uiState,
         mapStyleUrl = BuildConfig.MAP_STYLE_URL,
         sdkInt = Build.VERSION.SDK_INT,
         androidRelease = Build.VERSION.RELEASE,
@@ -73,6 +93,9 @@ fun PermissionStatusScreen(modifier: Modifier = Modifier) {
         onOpenSettings = {
             PhotoPermissions.openAppSettings(context)
         },
+        onStartIndexing = {
+            viewModel.startIndexing(permissionState.hasMediaLocation)
+        },
         modifier = modifier
     )
 }
@@ -80,11 +103,13 @@ fun PermissionStatusScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun PermissionStatusContent(
     state: PhotoPermissionState,
+    uiState: MapUiState,
     mapStyleUrl: String,
     sdkInt: Int,
     androidRelease: String,
     onRequestPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
+    onStartIndexing: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -120,6 +145,12 @@ private fun PermissionStatusContent(
             )
 
             MapConfigCard(mapStyleUrl = mapStyleUrl)
+
+            IndexingStatsCard(
+                uiState = uiState,
+                canReadPhotos = state.canReadPhotos,
+                onStartIndexing = onStartIndexing,
+            )
         }
     }
 }
@@ -376,10 +407,91 @@ private fun PermissionStatusPreview() {
                 )
             ),
             mapStyleUrl = "https://demotiles.maplibre.org/style.json",
+            uiState = MapUiState(),
             sdkInt = 34,
             androidRelease = "14",
             onRequestPermissions = {},
-            onOpenSettings = {}
+            onOpenSettings = {},
+            onStartIndexing = {}
         )
+    }
+}
+
+@Composable
+private fun IndexingStatsCard(
+    uiState: MapUiState,
+    canReadPhotos: Boolean,
+    onStartIndexing: () -> Unit,
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Индексация галереи (Этап 2)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+            )
+
+            if (uiState.isIndexing) {
+                Text(
+                    text = "Сканирование: ${uiState.processedCount} / ${uiState.totalCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (uiState.totalCount > 0) {
+                    LinearProgressIndicator(
+                        progress = { uiState.processedCount.toFloat() / uiState.totalCount },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+
+            Text(
+                text = "Всего: ${uiState.photos.size}  •  С GPS: ${uiState.withLocationCount}  •  Без GPS: ${uiState.withoutLocationCount}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            uiState.errorMessage?.let { error ->
+                Text(
+                    text = "Ошибка: $error",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            val sampleGeotagged = remember(uiState.photos) {
+                uiState.photos.asSequence().filter { it.hasLocation }.take(3).toList()
+            }
+            if (sampleGeotagged.isNotEmpty()) {
+                HorizontalDivider()
+                Text(
+                    text = "Примеры с GPS:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                sampleGeotagged.forEach { photo ->
+                    val coords = String.format(Locale.US, "%.4f, %.4f", photo.lat, photo.lon)
+                    Text(
+                        text = "#${photo.id}  •  год ${photo.year}  •  $coords",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+
+            Button(
+                onClick = onStartIndexing,
+                enabled = canReadPhotos && !uiState.isIndexing,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (uiState.hasIndexedOnce) "Переиндексировать галерею" else "Проиндексировать фото",
+                )
+            }
+        }
     }
 }
