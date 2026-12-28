@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.example.photomap.ui.permissions.PermissionStatusScreen
+import com.example.photomap.ui.map.MapScreen
 import com.example.photomap.ui.theme.PhotomapTheme
 
 class MainActivity : ComponentActivity() {
@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PhotomapTheme {
-                PermissionStatusScreen()
+                MapScreen()
             }
         }
     }
