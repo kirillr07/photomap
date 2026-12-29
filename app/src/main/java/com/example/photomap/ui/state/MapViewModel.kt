@@ -1,4 +1,4 @@
-// ViewModel и состояние UI для индексации галереи, GeoJSON-источника и выбора фотографий на карте
+// ViewModel и состояние UI: индексация галереи, GeoJSON-источник, гистограмма и выбор фото на карте
 package com.example.photomap.ui.state
 
 import android.content.Context
@@ -10,6 +10,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.photomap.data.exif.PhotoIndexer
 import com.example.photomap.data.map.PhotoGeoJsonMapper
 import com.example.photomap.data.model.PhotoItem
+import com.example.photomap.data.timeline.HistogramAggregator
+import com.example.photomap.data.timeline.HistogramData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,7 @@ data class MapCameraState(
 data class MapUiState(
     val photos: List<PhotoItem> = emptyList(),
     val featureCollection: FeatureCollection = FeatureCollection.fromFeatures(emptyList()),
+    val histogram: HistogramData = HistogramData.Empty,
     val isIndexing: Boolean = false,
     val processedCount: Int = 0,
     val totalCount: Int = 0,
@@ -42,6 +45,9 @@ data class MapUiState(
 
     val withoutLocationCount: Int
         get() = photos.size - withLocationCount
+
+    val availableYears: List<Int>
+        get() = histogram.years
 
     val selectedPhotos: List<PhotoItem>
         get() {
@@ -77,12 +83,14 @@ class MapViewModel(
             try {
                 photoIndexer.indexPhotos(hasMediaLocation).collect { progress ->
                     val collection = PhotoGeoJsonMapper.buildFeatureCollection(progress.items)
+                    val histogram = HistogramAggregator.buildHistogram(progress.items)
                     _uiState.update { state ->
                         val availableIds = progress.items.asSequence().map { it.id }.toHashSet()
                         val remainingSelected = state.selectedPhotoIds.filter { it in availableIds }
                         state.copy(
                             photos = progress.items,
                             featureCollection = collection,
+                            histogram = histogram,
                             processedCount = progress.processedCount,
                             totalCount = progress.totalCount,
                             selectedPhotoIds = remainingSelected,
