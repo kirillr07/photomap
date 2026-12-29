@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import com.example.photomap.data.db.PhotoCacheDao
+import com.example.photomap.data.db.PhotoCacheEntity
 import com.example.photomap.data.model.PhotoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,6 +25,7 @@ data class IndexProgress(
 
 class PhotoIndexer(
     private val contentResolver: ContentResolver,
+    private val photoCacheDao: PhotoCacheDao,
 ) {
     private data class MediaEntry(
         val id: Long,
@@ -46,13 +49,67 @@ class PhotoIndexer(
      */
     fun indexPhotos(hasMediaLocation: Boolean): Flow<IndexProgress> = flow {
         val entries = queryMediaStoreEntries()
-        emit(IndexProgress(processedCount = 0, totalCount = entries.size, items = emptyList()))
+        val cachedRecords = photoCacheDao.getAll().map { entity ->
+            CachedPhotoRecord(
+                id = entity.id,
+                dateModified = entity.dateModified,
+                timestamp = entity.timestamp,
+                lat = entity.lat,
+                lon = entity.lon,
+                year = entity.year,
+                indexedWithLocationAccess = entity.indexedWithLocationAccess,
+            )
+        }
 
-        if (entries.isEmpty()) return@flow
+        val reconcile = PhotoCacheReconciler.reconcile(
+            entries = entries,
+            cachedRecords = cachedRecords,
+            hasMediaLocation = hasMediaLocation,
+            idOf = { it.id },
+            dateModifiedOf = { it.dateModifiedSeconds },
+        )
+
+        // Удаляем из БД фото, исчезнувшие из галереи или отозванные при частичном доступе
+        if (reconcile.staleIdsToDelete.isNotEmpty()) {
+            reconcile.staleIdsToDelete.chunked(DELETE_CHUNK_SIZE).forEach { chunk ->
+                photoCacheDao.deleteByIds(chunk)
+            }
+        }
+
+        if (entries.isEmpty()) {
+            emit(IndexProgress(processedCount = 0, totalCount = 0, items = emptyList()))
+            return@flow
+        }
 
         val indexed = ArrayList<PhotoItem>(entries.size)
+        for (hit in reconcile.cacheHits) {
+            indexed.add(
+                PhotoItem(
+                    id = hit.id,
+                    uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, hit.id),
+                    timestamp = hit.timestamp,
+                    dateModified = hit.dateModified,
+                    lat = hit.lat,
+                    lon = hit.lon,
+                    year = hit.year,
+                ),
+            )
+        }
 
-        entries.forEachIndexed { index, entry ->
+        // Мгновенно отдаём все попадания в кэш — карта и гистограмма появятся сразу
+        emit(
+            IndexProgress(
+                processedCount = indexed.size,
+                totalCount = entries.size,
+                items = indexed.toList(),
+            ),
+        )
+
+        if (reconcile.toParse.isEmpty()) return@flow
+
+        val pendingCacheBatch = ArrayList<PhotoCacheEntity>(BATCH_SIZE)
+
+        reconcile.toParse.forEachIndexed { index, entry ->
             currentCoroutineContext().ensureActive()
 
             val exif = readExifMetadata(entry.uri, hasMediaLocation)
@@ -79,12 +136,26 @@ class PhotoIndexer(
                     year = year,
                 ),
             )
+            pendingCacheBatch.add(
+                PhotoCacheEntity(
+                    id = entry.id,
+                    dateModified = entry.dateModifiedSeconds,
+                    timestamp = timestamp,
+                    lat = validCoords?.first,
+                    lon = validCoords?.second,
+                    year = year,
+                    indexedWithLocationAccess = hasMediaLocation,
+                ),
+            )
 
-            val processed = index + 1
-            if (processed % BATCH_SIZE == 0 || processed == entries.size) {
+            val isBatchFull = pendingCacheBatch.size >= BATCH_SIZE
+            val isLast = index == reconcile.toParse.lastIndex
+            if (isBatchFull || isLast) {
+                photoCacheDao.upsertAll(pendingCacheBatch.toList())
+                pendingCacheBatch.clear()
                 emit(
                     IndexProgress(
-                        processedCount = processed,
+                        processedCount = indexed.size,
                         totalCount = entries.size,
                         items = indexed.toList(),
                     ),
@@ -194,5 +265,6 @@ class PhotoIndexer(
 
     private companion object {
         const val BATCH_SIZE = 50
+        const val DELETE_CHUNK_SIZE = 500
     }
 }

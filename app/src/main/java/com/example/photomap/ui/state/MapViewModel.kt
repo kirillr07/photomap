@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.photomap.data.db.PhotoMapDatabase
 import com.example.photomap.data.exif.PhotoIndexer
 import com.example.photomap.data.map.PhotoGeoJsonMapper
 import com.example.photomap.data.model.PhotoItem
@@ -150,7 +151,8 @@ class MapViewModel(
             val appContext = context.applicationContext
             return viewModelFactory {
                 initializer {
-                    MapViewModel(PhotoIndexer(appContext.contentResolver))
+                    val cacheDao = PhotoMapDatabase.getInstance(appContext).photoCacheDao()
+                    MapViewModel(PhotoIndexer(appContext.contentResolver, cacheDao))
                 }
             }
         }
