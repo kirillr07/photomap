@@ -39,6 +39,7 @@ private const val UNCLUSTERED_TARGET_ZOOM = 15.0
 fun PhotoMapView(
     styleUrl: String,
     featureCollection: FeatureCollection,
+    availableYears: List<Int>,
     photos: List<PhotoItem>,
     isIndexing: Boolean,
     cameraState: MapCameraState?,
@@ -57,6 +58,7 @@ fun PhotoMapView(
     val boundsPaddingPx = with(LocalDensity.current) { 64.dp.toPx().toInt() }
 
     val latestFeatureCollection by rememberUpdatedState(featureCollection)
+    val latestAvailableYears by rememberUpdatedState(availableYears)
     val latestCameraState by rememberUpdatedState(cameraState)
     val latestOnCameraIdle by rememberUpdatedState(onCameraIdle)
     val latestOnUserMovedCamera by rememberUpdatedState(onUserMovedCamera)
@@ -212,7 +214,7 @@ fun PhotoMapView(
 
             if (styleUrl.isNotBlank()) {
                 map.setStyle(styleUrl) { style ->
-                    PhotoMapLayers.installOrUpdate(style, latestFeatureCollection)
+                    PhotoMapLayers.installOrUpdate(style, latestFeatureCollection, latestAvailableYears)
                 }
             }
         }
@@ -222,10 +224,10 @@ fun PhotoMapView(
         }
     }
 
-    LaunchedEffect(mapLibreMap, featureCollection) {
+    LaunchedEffect(mapLibreMap, featureCollection, availableYears) {
         val style = mapLibreMap?.style ?: return@LaunchedEffect
         if (style.isFullyLoaded) {
-            PhotoMapLayers.installOrUpdate(style, featureCollection)
+            PhotoMapLayers.installOrUpdate(style, featureCollection, availableYears)
         }
     }
 
