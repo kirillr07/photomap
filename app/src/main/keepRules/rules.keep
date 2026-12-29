@@ -1,12 +1,11 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Атрибуты дженериков нужны Gson (внутри MapLibre GeoJSON) и корутинам/Room
+-keepattributes Signature, InnerClasses, EnclosingMethod
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Модели GeoJSON сериализуются через рефлексию Gson
+-keep class org.maplibre.geojson.** { *; }
+
+# Room создаёт реализацию PhotoMapDatabase_Impl через рефлексию по имени класса
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+-keep class com.example.photomap.data.db.PhotoMapDatabase_Impl { *; }
