@@ -1,4 +1,4 @@
-// Compose-обёртка над MapLibre MapView: жизненный цикл, обновление GeoJSON, камера и клики по точкам/кластерам
+// Compose-обёртка над MapLibre MapView: жизненный цикл, GeoJSON, круговые диаграммы кластеров и клики
 package com.example.photomap.ui.map
 
 import android.graphics.RectF
@@ -31,9 +31,11 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
+import kotlin.math.roundToInt
 
 private const val MAX_CLUSTER_LEAVES = 200L
 private const val UNCLUSTERED_TARGET_ZOOM = 15.0
+private const val CLUSTER_SPRITE_BASE_SIZE_DP = 56
 
 @Composable
 fun PhotoMapView(
@@ -54,8 +56,10 @@ fun PhotoMapView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val hitRadiusPx = with(LocalDensity.current) { 18.dp.toPx() }
-    val boundsPaddingPx = with(LocalDensity.current) { 64.dp.toPx().toInt() }
+    val density = LocalDensity.current
+    val hitRadiusPx = with(density) { 18.dp.toPx() }
+    val boundsPaddingPx = with(density) { 64.dp.toPx().toInt() }
+    val clusterSpriteSizePx = with(density) { CLUSTER_SPRITE_BASE_SIZE_DP.dp.toPx().roundToInt() }
 
     val latestFeatureCollection by rememberUpdatedState(featureCollection)
     val latestAvailableYears by rememberUpdatedState(availableYears)
@@ -110,11 +114,27 @@ fun PhotoMapView(
         }
     }
 
-    DisposableEffect(mapView, styleUrl) {
+    DisposableEffect(mapView, styleUrl, clusterSpriteSizePx) {
+        val donutImageCache = ClusterDonutImageCache(
+            spriteSizePx = clusterSpriteSizePx,
+            density = density.density,
+        )
+
         val failListener = MapView.OnDidFailLoadingMapListener { errorMessage ->
             latestOnStyleLoadFailed(errorMessage)
         }
+
+        // Ленивая синхронная генерация спрайтов круговых диаграмм по требованию движка MapLibre
+        val imageMissingListener = MapView.OnStyleImageMissingListener { imageId ->
+            if (!ClusterDonutSpec.isDonutIconId(imageId)) return@OnStyleImageMissingListener
+            val style = mapLibreMap?.style ?: return@OnStyleImageMissingListener
+            if (style.isFullyLoaded) {
+                donutImageCache.ensureImage(style, imageId)
+            }
+        }
+
         mapView.addOnDidFailLoadingMapListener(failListener)
+        mapView.addOnStyleImageMissingListener(imageMissingListener)
 
         mapView.getMapAsync { map ->
             mapLibreMap = map
@@ -146,10 +166,10 @@ fun PhotoMapView(
                     screenPoint.y + hitRadiusPx,
                 )
 
-                // 1) Проверяем попадание в кластер
+                // 1) Проверяем попадание в кластер (спрайт бублика или его подпись)
                 val clusterFeature = map.queryRenderedFeatures(
                     hitRect,
-                    PhotoMapLayers.CLUSTER_CIRCLES_LAYER_ID,
+                    PhotoMapLayers.CLUSTER_DONUT_LAYER_ID,
                     PhotoMapLayers.CLUSTER_COUNT_LAYER_ID,
                 ).firstOrNull()
 
@@ -161,7 +181,7 @@ fun PhotoMapView(
                     }.getOrNull()
 
                     val shouldOpenLeaves = currentZoom >= PhotoMapLayers.CLUSTER_MAX_ZOOM.toDouble() ||
-                        (expansionZoom != null && expansionZoom > UNCLUSTERED_TARGET_ZOOM)
+                            (expansionZoom != null && expansionZoom > UNCLUSTERED_TARGET_ZOOM)
 
                     if (shouldOpenLeaves && source != null) {
                         val leafIds = runCatching {
@@ -214,13 +234,20 @@ fun PhotoMapView(
 
             if (styleUrl.isNotBlank()) {
                 map.setStyle(styleUrl) { style ->
-                    PhotoMapLayers.installOrUpdate(style, latestFeatureCollection, latestAvailableYears)
+                    donutImageCache.clear()
+                    PhotoMapLayers.installOrUpdate(
+                        style = style,
+                        featureCollection = latestFeatureCollection,
+                        availableYears = latestAvailableYears,
+                    )
                 }
             }
         }
 
         onDispose {
             mapView.removeOnDidFailLoadingMapListener(failListener)
+            mapView.removeOnStyleImageMissingListener(imageMissingListener)
+            donutImageCache.clear()
         }
     }
 
