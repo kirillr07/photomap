@@ -1,6 +1,7 @@
-// Главный экран приложения: permission-gate, полноэкранная карта MapLibre и оверлеи статуса
+// Главный экран приложения: permission-gate, полноэкранная карта MapLibre, оверлеи статуса и Bottom Sheet
 package com.example.photomap.ui.map
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -37,11 +36,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.photomap.BuildConfig
-import com.example.photomap.data.model.PhotoItem
 import com.example.photomap.ui.permissions.PhotoPermissionState
 import com.example.photomap.ui.permissions.PhotoPermissions
+import com.example.photomap.ui.sheet.PhotoBottomSheet
+import com.example.photomap.ui.sheet.PhotoSheetUtils
 import com.example.photomap.ui.state.MapViewModel
-import java.util.Locale
 
 @Composable
 fun MapScreen(modifier: Modifier = Modifier) {
@@ -59,7 +58,6 @@ fun MapScreen(modifier: Modifier = Modifier) {
     ) {
         val updated = PhotoPermissions.checkState(context)
         permissionState = updated
-        // После довыбора фото на Android 14+ или выдачи прав сразу переиндексируем галерею
         if (updated.canReadPhotos) {
             viewModel.startIndexing(updated.hasMediaLocation)
         }
@@ -74,7 +72,6 @@ fun MapScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    // Первый автозапуск индексации при старте с уже выданными правами
     LaunchedEffect(permissionState.canReadPhotos, permissionState.hasMediaLocation) {
         if (permissionState.canReadPhotos && !uiState.hasIndexedOnce && !uiState.isIndexing) {
             viewModel.startIndexing(permissionState.hasMediaLocation)
@@ -103,13 +100,12 @@ fun MapScreen(modifier: Modifier = Modifier) {
             onCameraIdle = viewModel::onCameraIdle,
             onCameraInitialized = viewModel::onCameraInitialized,
             onUserMovedCamera = viewModel::onUserMovedCamera,
-            onPhotoTapped = viewModel::onPhotoTapped,
+            onPhotosSelected = viewModel::onPhotosSelected,
             onEmptyMapTapped = viewModel::onDismissSelection,
             onStyleLoadFailed = { msg -> styleLoadError = msg },
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Верхние статус-оверлеи с учётом системного статус-бара (edge-to-edge)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -160,19 +156,23 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 )
             }
         }
+    }
 
-        // Временная нижняя карточка при клике по точке (на этапе 4 станет Bottom Sheet с превью через Coil)
-        uiState.selectedPhoto?.let { photo ->
-            SelectedPhotoBanner(
-                photo = photo,
-                onDismiss = viewModel::onDismissSelection,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(16.dp),
-            )
-        }
+    if (uiState.selectedPhotos.isNotEmpty()) {
+        PhotoBottomSheet(
+            photos = uiState.selectedPhotos,
+            onDismiss = viewModel::onDismissSelection,
+            onOpenInGallery = { uri ->
+                val opened = PhotoSheetUtils.openInGallery(context, uri)
+                if (!opened) {
+                    Toast.makeText(
+                        context,
+                        "Не найдено приложение для просмотра фото",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
     }
 }
 
@@ -297,51 +297,6 @@ private fun StatusBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun SelectedPhotoBanner(
-    photo: PhotoItem,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val coordsText = if (photo.lat != null && photo.lon != null) {
-        String.format(Locale.US, "%.5f, %.5f", photo.lat, photo.lon)
-    } else {
-        "—"
-    }
-
-    ElevatedCard(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Фото #${photo.id}  •  ${if (photo.year > 0) photo.year else "год неизвестен"}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    text = coordsText,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = onDismiss) {
-                Text("Закрыть")
-            }
         }
     }
 }
