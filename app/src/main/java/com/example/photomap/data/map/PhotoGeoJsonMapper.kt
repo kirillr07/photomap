@@ -1,8 +1,9 @@
-// Конвертация индекса фотографий в GeoJSON FeatureCollection для MapLibre на Dispatchers.Default
+// Конвертация индекса фотографий в GeoJSON FeatureCollection с цветовым слотом для кластеров MapLibre
 package com.example.photomap.data.map
 
 import com.example.photomap.data.exif.ExifParsers
 import com.example.photomap.data.model.PhotoItem
+import com.example.photomap.data.timeline.YearColorPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.maplibre.geojson.Feature
@@ -14,6 +15,7 @@ object PhotoGeoJsonMapper {
     const val PROP_PHOTO_ID = "photo_id"
     const val PROP_YEAR = "year"
     const val PROP_TIMESTAMP = "timestamp"
+    const val PROP_COLOR_SLOT = "color_slot"
 
     internal data class GeoPhotoPoint(
         val id: Long,
@@ -66,11 +68,13 @@ object PhotoGeoJsonMapper {
         timestamp: Long,
     ): Feature? {
         val (validLat, validLon) = ExifParsers.validateCoordinates(lat, lon) ?: return null
+        // В спецификации GeoJSON порядок координат всегда [долгота, широта] (lon, lat)
         val geometry = Point.fromLngLat(validLon, validLat)
         return Feature.fromGeometry(geometry).apply {
             addNumberProperty(PROP_PHOTO_ID, id)
             addNumberProperty(PROP_YEAR, year)
             addNumberProperty(PROP_TIMESTAMP, timestamp)
+            addNumberProperty(PROP_COLOR_SLOT, YearColorPalette.colorSlotForYear(year))
         }
     }
 }

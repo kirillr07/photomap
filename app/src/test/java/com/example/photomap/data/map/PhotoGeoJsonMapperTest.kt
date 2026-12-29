@@ -1,6 +1,7 @@
 // Unit-тесты конвертации фотографий в GeoJSON FeatureCollection (порядок lon/lat, фильтрация, свойства)
 package com.example.photomap.data.map
 
+import com.example.photomap.data.timeline.YearColorPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,6 +27,10 @@ class PhotoGeoJsonMapperTest {
         assertEquals(
             1_750_000_000_000L,
             feature.getNumberProperty(PhotoGeoJsonMapper.PROP_TIMESTAMP).toLong(),
+        )
+        assertEquals(
+            YearColorPalette.colorSlotForYear(2025),
+            feature.getNumberProperty(PhotoGeoJsonMapper.PROP_COLOR_SLOT).toInt(),
         )
     }
 
