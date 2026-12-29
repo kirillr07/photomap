@@ -1,4 +1,4 @@
-// ViewModel и состояние UI для индексации галереи, GeoJSON-источника и взаимодействия с картой
+// ViewModel и состояние UI для индексации галереи, GeoJSON-источника и выбора фотографий на карте
 package com.example.photomap.ui.state
 
 import android.content.Context
@@ -35,7 +35,7 @@ data class MapUiState(
     val errorMessage: String? = null,
     val cameraState: MapCameraState? = null,
     val hasInitializedCamera: Boolean = false,
-    val selectedPhotoId: Long? = null,
+    val selectedPhotoIds: List<Long> = emptyList(),
 ) {
     val withLocationCount: Int
         get() = photos.count { it.hasLocation }
@@ -43,8 +43,14 @@ data class MapUiState(
     val withoutLocationCount: Int
         get() = photos.size - withLocationCount
 
-    val selectedPhoto: PhotoItem?
-        get() = selectedPhotoId?.let { id -> photos.firstOrNull { it.id == id } }
+    val selectedPhotos: List<PhotoItem>
+        get() {
+            if (selectedPhotoIds.isEmpty()) return emptyList()
+            val selectedSet = selectedPhotoIds.toHashSet()
+            return photos
+                .filter { it.id in selectedSet }
+                .sortedByDescending { it.timestamp }
+        }
 }
 
 class MapViewModel(
@@ -72,15 +78,14 @@ class MapViewModel(
                 photoIndexer.indexPhotos(hasMediaLocation).collect { progress ->
                     val collection = PhotoGeoJsonMapper.buildFeatureCollection(progress.items)
                     _uiState.update { state ->
-                        val stillExists = state.selectedPhotoId?.let { id ->
-                            progress.items.any { it.id == id }
-                        } ?: false
+                        val availableIds = progress.items.asSequence().map { it.id }.toHashSet()
+                        val remainingSelected = state.selectedPhotoIds.filter { it in availableIds }
                         state.copy(
                             photos = progress.items,
                             featureCollection = collection,
                             processedCount = progress.processedCount,
                             totalCount = progress.totalCount,
-                            selectedPhotoId = if (stillExists) state.selectedPhotoId else null,
+                            selectedPhotoIds = remainingSelected,
                         )
                     }
                 }
@@ -122,12 +127,14 @@ class MapViewModel(
         _uiState.update { it.copy(hasInitializedCamera = true) }
     }
 
-    fun onPhotoTapped(photoId: Long) {
-        _uiState.update { it.copy(selectedPhotoId = photoId) }
+    fun onPhotosSelected(photoIds: List<Long>) {
+        val uniqueIds = photoIds.distinct()
+        if (uniqueIds.isEmpty()) return
+        _uiState.update { it.copy(selectedPhotoIds = uniqueIds) }
     }
 
     fun onDismissSelection() {
-        _uiState.update { it.copy(selectedPhotoId = null) }
+        _uiState.update { it.copy(selectedPhotoIds = emptyList()) }
     }
 
     companion object {

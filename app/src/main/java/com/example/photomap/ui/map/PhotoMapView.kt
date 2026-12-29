@@ -1,4 +1,4 @@
-// Compose-обёртка над MapLibre MapView: жизненный цикл, обновление GeoJSON, камера и клики
+// Compose-обёртка над MapLibre MapView: жизненный цикл, обновление GeoJSON, камера и клики по точкам/кластерам
 package com.example.photomap.ui.map
 
 import android.graphics.RectF
@@ -32,6 +32,9 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
+private const val MAX_CLUSTER_LEAVES = 200L
+private const val UNCLUSTERED_TARGET_ZOOM = 15.0
+
 @Composable
 fun PhotoMapView(
     styleUrl: String,
@@ -43,7 +46,7 @@ fun PhotoMapView(
     onCameraIdle: (lat: Double, lon: Double, zoom: Double) -> Unit,
     onCameraInitialized: (lat: Double, lon: Double, zoom: Double) -> Unit,
     onUserMovedCamera: () -> Unit,
-    onPhotoTapped: (photoId: Long) -> Unit,
+    onPhotosSelected: (photoIds: List<Long>) -> Unit,
     onEmptyMapTapped: () -> Unit,
     onStyleLoadFailed: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -53,17 +56,15 @@ fun PhotoMapView(
     val hitRadiusPx = with(LocalDensity.current) { 18.dp.toPx() }
     val boundsPaddingPx = with(LocalDensity.current) { 64.dp.toPx().toInt() }
 
-    // Актуальные ссылки на данные и колбэки для асинхронных слушателей MapLibre
     val latestFeatureCollection by rememberUpdatedState(featureCollection)
     val latestCameraState by rememberUpdatedState(cameraState)
     val latestOnCameraIdle by rememberUpdatedState(onCameraIdle)
     val latestOnUserMovedCamera by rememberUpdatedState(onUserMovedCamera)
-    val latestOnPhotoTapped by rememberUpdatedState(onPhotoTapped)
+    val latestOnPhotosSelected by rememberUpdatedState(onPhotosSelected)
     val latestOnEmptyMapTapped by rememberUpdatedState(onEmptyMapTapped)
     val latestOnStyleLoadFailed by rememberUpdatedState(onStyleLoadFailed)
 
     val mapView = remember(context) {
-        // Инициализация движка MapLibre должна быть вызвана строго до создания MapView
         MapLibre.getInstance(context.applicationContext)
         MapView(context).apply {
             onCreate(null)
@@ -72,7 +73,6 @@ fun PhotoMapView(
 
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
 
-    // Проброска жизненного цикла Activity в MapView с защитой от утечек OpenGL/Vulkan-контекста
     DisposableEffect(lifecycleOwner, mapView) {
         var isStarted = false
         var isResumed = false
@@ -108,7 +108,6 @@ fun PhotoMapView(
         }
     }
 
-    // Первичная настройка карты, загрузка стиля, слоёв и обработчиков кликов
     DisposableEffect(mapView, styleUrl) {
         val failListener = MapView.OnDidFailLoadingMapListener { errorMessage ->
             latestOnStyleLoadFailed(errorMessage)
@@ -118,7 +117,6 @@ fun PhotoMapView(
         mapView.getMapAsync { map ->
             mapLibreMap = map
 
-            // Восстанавливаем позицию камеры после поворота экрана, если она уже была сохранена
             latestCameraState?.let { saved ->
                 map.cameraPosition = CameraPosition.Builder()
                     .target(LatLng(saved.lat, saved.lon))
@@ -146,7 +144,7 @@ fun PhotoMapView(
                     screenPoint.y + hitRadiusPx,
                 )
 
-                // 1) Сначала проверяем попадание в кластер
+                // 1) Проверяем попадание в кластер
                 val clusterFeature = map.queryRenderedFeatures(
                     hitRect,
                     PhotoMapLayers.CLUSTER_CIRCLES_LAYER_ID,
@@ -154,18 +152,40 @@ fun PhotoMapView(
                 ).firstOrNull()
 
                 if (clusterFeature != null) {
+                    val source = map.style?.getSourceAs<GeoJsonSource>(PhotoMapLayers.SOURCE_ID)
+                    val currentZoom = map.cameraPosition.zoom
+                    val expansionZoom = runCatching {
+                        source?.getClusterExpansionZoom(clusterFeature)?.toDouble()
+                    }.getOrNull()
+
+                    val shouldOpenLeaves = currentZoom >= PhotoMapLayers.CLUSTER_MAX_ZOOM.toDouble() ||
+                        (expansionZoom != null && expansionZoom > UNCLUSTERED_TARGET_ZOOM)
+
+                    if (shouldOpenLeaves && source != null) {
+                        val leafIds = runCatching {
+                            source.getClusterLeaves(clusterFeature, MAX_CLUSTER_LEAVES, 0L)
+                                .features()
+                                .orEmpty()
+                                .mapNotNull { leaf ->
+                                    leaf.getNumberProperty(PhotoGeoJsonMapper.PROP_PHOTO_ID)?.toLong()
+                                }
+                                .distinct()
+                        }.getOrDefault(emptyList())
+
+                        if (leafIds.isNotEmpty()) {
+                            latestOnPhotosSelected(leafIds)
+                            return@addOnMapClickListener true
+                        }
+                    }
+
                     val point = clusterFeature.geometry() as? Point
                     if (point != null) {
-                        val source = map.style?.getSourceAs<GeoJsonSource>(PhotoMapLayers.SOURCE_ID)
-                        val targetZoom = runCatching {
-                            source?.getClusterExpansionZoom(clusterFeature)?.toDouble()
-                        }.getOrNull() ?: (map.cameraPosition.zoom + 2.0)
-
-                        val clampedZoom = targetZoom.coerceIn(map.cameraPosition.zoom + 1.0, 17.0)
+                        val targetZoom = (expansionZoom ?: (currentZoom + 2.0))
+                            .coerceIn(currentZoom + 1.0, UNCLUSTERED_TARGET_ZOOM)
                         map.animateCamera(
                             CameraUpdateFactory.newLatLngZoom(
                                 LatLng(point.latitude(), point.longitude()),
-                                clampedZoom,
+                                targetZoom,
                             ),
                             350,
                         )
@@ -173,18 +193,16 @@ fun PhotoMapView(
                     return@addOnMapClickListener true
                 }
 
-                // 2) Если не кластер — проверяем попадание в одиночную фотографию
-                val photoFeature = map.queryRenderedFeatures(
+                // 2) Проверяем попадание в одиночные (в том числе перекрывающиеся) точки
+                val photoIds = map.queryRenderedFeatures(
                     hitRect,
                     PhotoMapLayers.UNCLUSTERED_POINTS_LAYER_ID,
-                ).firstOrNull()
+                ).mapNotNull { feature ->
+                    feature.getNumberProperty(PhotoGeoJsonMapper.PROP_PHOTO_ID)?.toLong()
+                }.distinct()
 
-                val photoId = photoFeature
-                    ?.getNumberProperty(PhotoGeoJsonMapper.PROP_PHOTO_ID)
-                    ?.toLong()
-
-                if (photoId != null) {
-                    latestOnPhotoTapped(photoId)
+                if (photoIds.isNotEmpty()) {
+                    latestOnPhotosSelected(photoIds)
                     true
                 } else {
                     latestOnEmptyMapTapped()
@@ -204,7 +222,6 @@ fun PhotoMapView(
         }
     }
 
-    // Инкрементально обновляем GeoJsonSource при каждом новом батче без пересоздания стиля
     LaunchedEffect(mapLibreMap, featureCollection) {
         val style = mapLibreMap?.style ?: return@LaunchedEffect
         if (style.isFullyLoaded) {
@@ -212,7 +229,6 @@ fun PhotoMapView(
         }
     }
 
-    // Автофокус камеры на все фото с GPS после завершения первой индексации
     LaunchedEffect(mapLibreMap, photos, isIndexing, hasInitializedCamera) {
         val map = mapLibreMap ?: return@LaunchedEffect
         if (hasInitializedCamera || isIndexing) return@LaunchedEffect

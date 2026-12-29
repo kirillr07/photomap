@@ -19,7 +19,7 @@ object PhotoMapLayers {
     const val CLUSTER_COUNT_LAYER_ID = "photomap-cluster-count"
 
     private const val CLUSTER_RADIUS_PX = 50
-    private const val CLUSTER_MAX_ZOOM = 14
+    const val CLUSTER_MAX_ZOOM = 14
 
     private val SINGLE_POINT_COLOR = 0xFF2563EB.toInt()
     private val CLUSTER_COLOR_SMALL = 0xFF3B82F6.toInt()   // < 10 фото
