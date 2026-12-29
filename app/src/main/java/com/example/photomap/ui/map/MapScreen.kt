@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
@@ -41,6 +42,7 @@ import com.example.photomap.ui.permissions.PhotoPermissions
 import com.example.photomap.ui.sheet.PhotoBottomSheet
 import com.example.photomap.ui.sheet.PhotoSheetUtils
 import com.example.photomap.ui.state.MapViewModel
+import com.example.photomap.ui.timeline.PhotoHistogramCard
 
 @Composable
 fun MapScreen(modifier: Modifier = Modifier) {
@@ -93,6 +95,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
         PhotoMapView(
             styleUrl = BuildConfig.MAP_STYLE_URL,
             featureCollection = uiState.featureCollection,
+            availableYears = uiState.availableYears,
             photos = uiState.photos,
             isIndexing = uiState.isIndexing,
             cameraState = uiState.cameraState,
@@ -155,6 +158,16 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     subtitle = "Всего проиндексировано: ${uiState.photos.size}. Добавьте снимки с геолокацией или проверьте доступ к EXIF.",
                 )
             }
+        }
+
+        if (uiState.histogram.buckets.isNotEmpty()) {
+            PhotoHistogramCard(
+                histogram = uiState.histogram,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
 
