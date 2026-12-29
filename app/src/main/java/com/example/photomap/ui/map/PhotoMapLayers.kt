@@ -71,8 +71,10 @@ object PhotoMapLayers {
             val slotMatchExpr = Expression.switchCase(
                 Expression.eq(
                     Expression.toNumber(
-                        Expression.get(PhotoGeoJsonMapper.PROP_COLOR_SLOT),
-                        Expression.literal(YearColorPalette.UNKNOWN_SLOT),
+                        Expression.coalesce(
+                            Expression.get(PhotoGeoJsonMapper.PROP_COLOR_SLOT),
+                            Expression.literal(YearColorPalette.UNKNOWN_SLOT),
+                        ),
                     ),
                     Expression.literal(slot),
                 ),
@@ -81,7 +83,7 @@ object PhotoMapLayers {
             )
             options.withClusterProperty(
                 ClusterDonutSpec.clusterCountProperty(slot),
-                "+",
+                Expression.literal("+"),
                 slotMatchExpr,
             )
         }
@@ -143,8 +145,10 @@ object PhotoMapLayers {
      */
     private fun buildClusterDonutIconExpression(): Expression {
         val totalPoints = Expression.toNumber(
-            Expression.get("point_count"),
-            Expression.literal(1),
+            Expression.coalesce(
+                Expression.get("point_count"),
+                Expression.literal(1),
+            ),
         )
         val parts = ArrayList<Expression>(1 + YearColorPalette.TOTAL_SLOTS * 2)
         parts.add(Expression.literal(ClusterDonutSpec.ICON_PREFIX))
@@ -154,8 +158,10 @@ object PhotoMapLayers {
                 parts.add(Expression.literal("-"))
             }
             val slotCount = Expression.toNumber(
-                Expression.get(ClusterDonutSpec.clusterCountProperty(slot)),
-                Expression.literal(0),
+                Expression.coalesce(
+                    Expression.get(ClusterDonutSpec.clusterCountProperty(slot)),
+                    Expression.literal(0),
+                ),
             )
             val roundedWeight = Expression.round(
                 Expression.product(
