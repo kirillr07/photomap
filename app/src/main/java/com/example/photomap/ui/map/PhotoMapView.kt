@@ -6,9 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +48,7 @@ fun PhotoMapView(
     isIndexing: Boolean,
     cameraState: MapCameraState?,
     hasInitializedCamera: Boolean,
+    cameraFocusVersion: Int,
     onCameraIdle: (lat: Double, lon: Double, zoom: Double) -> Unit,
     onCameraInitialized: (lat: Double, lon: Double, zoom: Double) -> Unit,
     onUserMovedCamera: () -> Unit,
@@ -63,6 +66,7 @@ fun PhotoMapView(
 
     val latestFeatureCollection by rememberUpdatedState(featureCollection)
     val latestAvailableYears by rememberUpdatedState(availableYears)
+    val latestPhotos by rememberUpdatedState(photos)
     val latestCameraState by rememberUpdatedState(cameraState)
     val latestOnCameraIdle by rememberUpdatedState(onCameraIdle)
     val latestOnUserMovedCamera by rememberUpdatedState(onUserMovedCamera)
@@ -258,40 +262,82 @@ fun PhotoMapView(
         }
     }
 
+    var lastHandledFocusVersion by rememberSaveable { mutableIntStateOf(cameraFocusVersion) }
+
     LaunchedEffect(mapLibreMap, photos, isIndexing, hasInitializedCamera) {
         val map = mapLibreMap ?: return@LaunchedEffect
         if (hasInitializedCamera || isIndexing) return@LaunchedEffect
 
-        val geotagged = photos.filter { it.hasLocation }
-        if (geotagged.isEmpty()) return@LaunchedEffect
+        focusCameraOnPhotos(
+            map = map,
+            photos = photos,
+            boundsPaddingPx = boundsPaddingPx,
+            animate = false,
+            onInitialized = onCameraInitialized,
+        )
+    }
 
-        val minLat = geotagged.minOf { it.lat!! }
-        val maxLat = geotagged.maxOf { it.lat!! }
-        val minLon = geotagged.minOf { it.lon!! }
-        val maxLon = geotagged.maxOf { it.lon!! }
+    LaunchedEffect(mapLibreMap, cameraFocusVersion) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        if (cameraFocusVersion == lastHandledFocusVersion) return@LaunchedEffect
+        lastHandledFocusVersion = cameraFocusVersion
 
-        if (geotagged.size == 1 || (minLat == maxLat && minLon == maxLon)) {
-            val lat = geotagged.first().lat!!
-            val lon = geotagged.first().lon!!
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 12.0))
-            onCameraInitialized(lat, lon, 12.0)
-        } else {
-            val bounds = LatLngBounds.Builder()
-                .include(LatLng(minLat, minLon))
-                .include(LatLng(maxLat, maxLon))
-                .build()
-            map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, boundsPaddingPx))
-            val target = map.cameraPosition.target
-            onCameraInitialized(
-                target?.latitude ?: ((minLat + maxLat) / 2.0),
-                target?.longitude ?: ((minLon + maxLon) / 2.0),
-                map.cameraPosition.zoom,
-            )
-        }
+        focusCameraOnPhotos(
+            map = map,
+            photos = latestPhotos,
+            boundsPaddingPx = boundsPaddingPx,
+            animate = true,
+            onInitialized = null,
+        )
     }
 
     AndroidView(
         factory = { mapView },
         modifier = modifier,
     )
+}
+
+private fun focusCameraOnPhotos(
+    map: MapLibreMap,
+    photos: List<PhotoItem>,
+    boundsPaddingPx: Int,
+    animate: Boolean,
+    onInitialized: ((lat: Double, lon: Double, zoom: Double) -> Unit)?,
+) {
+    val geotagged = photos.filter { it.hasLocation }
+    if (geotagged.isEmpty()) return
+
+    val minLat = geotagged.minOf { it.lat!! }
+    val maxLat = geotagged.maxOf { it.lat!! }
+    val minLon = geotagged.minOf { it.lon!! }
+    val maxLon = geotagged.maxOf { it.lon!! }
+
+    if (geotagged.size == 1 || (minLat == maxLat && minLon == maxLon)) {
+        val lat = geotagged.first().lat!!
+        val lon = geotagged.first().lon!!
+        val update = CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 12.0)
+        if (animate) {
+            map.animateCamera(update, 450)
+        } else {
+            map.moveCamera(update)
+            onInitialized?.invoke(lat, lon, 12.0)
+        }
+    } else {
+        val bounds = LatLngBounds.Builder()
+            .include(LatLng(minLat, minLon))
+            .include(LatLng(maxLat, maxLon))
+            .build()
+        val update = CameraUpdateFactory.newLatLngBounds(bounds, boundsPaddingPx)
+        if (animate) {
+            map.animateCamera(update, 450)
+        } else {
+            map.moveCamera(update)
+            val target = map.cameraPosition.target
+            onInitialized?.invoke(
+                target?.latitude ?: ((minLat + maxLat) / 2.0),
+                target?.longitude ?: ((minLon + maxLon) / 2.0),
+                map.cameraPosition.zoom,
+            )
+        }
+    }
 }

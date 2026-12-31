@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import com.example.photomap.BuildConfig
 import com.example.photomap.ui.permissions.PhotoPermissionState
 import com.example.photomap.ui.permissions.PhotoPermissions
 import com.example.photomap.ui.sheet.PhotoBottomSheet
+import com.example.photomap.ui.sheet.PhotoSelectionSheet
 import com.example.photomap.ui.sheet.PhotoSheetUtils
 import com.example.photomap.ui.state.MapViewModel
 import com.example.photomap.ui.timeline.PhotoHistogramCard
@@ -49,6 +52,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var permissionState by remember { mutableStateOf(PhotoPermissions.checkState(context)) }
     var styleLoadError by remember { mutableStateOf<String?>(null) }
+    var isSelectionSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     val viewModel: MapViewModel = viewModel(
         factory = remember(context) { MapViewModel.factory(context) },
@@ -96,10 +100,11 @@ fun MapScreen(modifier: Modifier = Modifier) {
             styleUrl = BuildConfig.MAP_STYLE_URL,
             featureCollection = uiState.featureCollection,
             availableYears = uiState.availableYears,
-            photos = uiState.photos,
+            photos = uiState.displayedPhotos,
             isIndexing = uiState.isIndexing,
             cameraState = uiState.cameraState,
             hasInitializedCamera = uiState.hasInitializedCamera,
+            cameraFocusVersion = uiState.cameraFocusVersion,
             onCameraIdle = viewModel::onCameraIdle,
             onCameraInitialized = viewModel::onCameraInitialized,
             onUserMovedCamera = viewModel::onUserMovedCamera,
@@ -158,6 +163,30 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     subtitle = "Всего проиндексировано: ${uiState.photos.size}. Добавьте снимки с геолокацией или проверьте доступ к EXIF.",
                 )
             }
+
+            if (uiState.withLocationCount > 0) {
+                if (uiState.isFilterActive) {
+                    ActiveFilterBanner(
+                        selectedCount = uiState.displayedWithLocationCount,
+                        totalCount = uiState.withLocationCount,
+                        onEdit = {
+                            viewModel.onDismissSelection()
+                            isSelectionSheetOpen = true
+                        },
+                        onReset = viewModel::clearPhotoFilter,
+                    )
+                } else {
+                    FilledTonalButton(
+                        onClick = {
+                            viewModel.onDismissSelection()
+                            isSelectionSheetOpen = true
+                        },
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text("Выбрать фото")
+                    }
+                }
+            }
         }
 
         if (uiState.histogram.buckets.isNotEmpty()) {
@@ -185,6 +214,27 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     ).show()
                 }
             },
+        )
+    }
+
+    if (isSelectionSheetOpen && uiState.withLocationCount > 0) {
+        val selectablePhotos = remember(uiState.photos) {
+            uiState.photos
+                .filter { it.hasLocation }
+                .sortedByDescending { it.timestamp }
+        }
+        PhotoSelectionSheet(
+            photos = selectablePhotos,
+            initialSelectedIds = uiState.filterPhotoIds,
+            onApplySelection = { selectedIds ->
+                viewModel.applyPhotoFilter(selectedIds)
+                isSelectionSheetOpen = false
+            },
+            onShowAll = {
+                viewModel.clearPhotoFilter()
+                isSelectionSheetOpen = false
+            },
+            onDismiss = { isSelectionSheetOpen = false },
         )
     }
 }
@@ -310,6 +360,36 @@ private fun StatusBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun ActiveFilterBanner(
+    selectedCount: Int,
+    totalCount: Int,
+    onEdit: () -> Unit,
+    onReset: () -> Unit,
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Показано: $selectedCount из $totalCount",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onEdit) {
+                Text("Изменить")
+            }
+            TextButton(onClick = onReset) {
+                Text("Сбросить")
+            }
         }
     }
 }
