@@ -5,7 +5,7 @@ Android-приложение для визуализации фотографи�
 Обработка выполняется полностью локально на устройстве без отправки файлов на сервер.
 
 ### Целевой скоуп (MVP)
-- Выбор фотографий из галереи (отдельных или всей галереи целиком).
+- Выбор фотографий из галереи: системный доступ (полный или частичный на Android 14+) и встроенный экран выбора ограниченного набора снимков с GPS (`PhotoSelectionSheet`) для временной фильтрации карты и гистограммы в рамках текущей сессии (при перезапуске приложения снова отображаются все фото).
 - Парсинг EXIF-метаданных: дата съёмки (`timestamp`), координаты (`lat`, `lon`), флаг наличия геолокации.
 - Отображение фото-точек на карте с **кластеризацией**.
 - **Цветовое кодирование точек по годам**: единая детерминированная палитра по годам (`YearColorPalette`, 10 цветов + нейтральный слот для неизвестного года), где одиночные точки окрашены по году, а кластеры отображаются как круговые диаграммы (donut charts) с пропорциональными цветными секторами по годам и количеством фото в центре.
@@ -63,6 +63,10 @@ Android-приложение для визуализации фотографи�
     - Учитываются возможные ограничения со стороны провайдеров тайлов: квоты и rate limits (`429`/`403`), блокировка ключей или подписей приложения, изменение/отключение публичных эндпоинтов, сетевая недоступность.
     - Запрещено использовать чужие публичные тайл-серверы для нагрузочного тестирования кластеризации: масштабирование и зуминг должны проверяться на локальном индексе/GeoJSON.
     - Резервный путь (MVP+): локальные архивы тайлов (например, PMTiles) или собственный источник тайлов с соблюдением лицензий и Usage Policy.
+8. **Встроенная выборка фотографий без повторного чтения EXIF.**
+    - Активный набор выбранных ID хранится только в оперативной памяти внутри `MapUiState` (`filterPhotoIds: Set<Long>?`, где `null` — показ всей галереи) и сбрасывается при закрытии приложения.
+    - При изменении выборки `PhotoGeoJsonMapper` и `HistogramAggregator` пересчитываются на `Dispatchers.Default` поверх уже проиндексированного списка `PhotoItem` без повторных обращений к `MediaStore`, `ExifInterface` или Room.
+    - В сетке `PhotoSelectionSheet` показываются только фото с координатами (`hasLocation == true`), а миниатюры декодируются лениво через Coil с жёстким лимитом `300×300 px`. Смена выборки инкрементирует `cameraFocusVersion`, запуская плавную перефокусировку камеры (`animateCamera`) на границы выбранных снимков.
 
 ---
 
@@ -88,16 +92,16 @@ Android-приложение для визуализации фотографи�
 ```text
 app/src/main/java/com/example/photomap/
 ├── data/
-│   ├── exif/          # ExifParsers.kt, PhotoIndexer.kt (MediaStore + EXIF + валидация)
+│   ├── exif/          # ExifParsers.kt, PhotoCacheReconciler.kt, PhotoIndexer.kt
 │   ├── map/           # PhotoGeoJsonMapper.kt (GeoJSON с photo_id, year, timestamp, color_slot)
 │   ├── timeline/      # YearColorPalette.kt, HistogramAggregator.kt
-│   ├── db/            # (этап 7) Room + KSP кэш метаданных по id + dateModified
+│   ├── db/            # PhotoMapDatabase.kt, PhotoCacheDao.kt, PhotoCacheEntity.kt (Room + KSP)
 │   └── model/         # PhotoItem.kt
 ├── ui/
 │   ├── permissions/   # PhotoPermissions.kt (матрица API 24–34+)
 │   ├── map/           # MapScreen.kt, PhotoMapView.kt, PhotoMapLayers.kt,
 │   │                  # ClusterDonutSpec.kt, ClusterDonutRenderer.kt
-│   ├── sheet/         # PhotoBottomSheet.kt, PhotoSheetUtils.kt (Coil превью + сетка)
+│   ├── sheet/         # PhotoBottomSheet.kt, PhotoSelectionSheet.kt, PhotoSheetUtils.kt (Coil превью + сетка + выбор фото)
 │   ├── timeline/      # PhotoHistogramCard.kt (Compose Canvas гистограмма)
 │   ├── state/         # MapViewModel.kt (StateFlow)
 │   └── theme/         # Цвета, типографика Material 3
@@ -115,6 +119,7 @@ app/src/main/java/com/example/photomap/
 5. **Цвет по годам и гистограмма:** единая палитра `YearColorPalette`, раскраска одиночных точек через `Expression.match` по `year`, фоновая агрегация `HistogramAggregator` (годы / 12 месяцев) и сворачиваемая гистограмма на Compose `Canvas` (`PhotoHistogramCard`).
 6. **Круговые диаграммы кластеров (Donut Charts):** добавление `color_slot` в GeoJSON, нативные счётчики `withClusterProperty` (`c0..c10`), парсер квантованных ключей `ClusterDonutSpec`, генератор спрайтов `ClusterDonutRenderer` + LRU-кэш `ClusterDonutImageCache` через `OnStyleImageMissingListener`.
 7. **Кэш Room, полировка и release-проверка:** подключение Room + KSP (кэш по `uri` + `dateModified` для быстрого повторного запуска), keep-правила в `app/src/main/keepRules/rules.keep` и прогон `release`-сборки с R8. *Проверка:* повторный старт без перепарсинга всей галереи и стабильная работа `release`-APK.
+8. **Встроенный выбор ограниченного набора фото:** `PhotoSelectionSheet` (3-колоночная сетка фото с GPS, миниатюры Coil `300×300 px`, метки года), сессионная фильтрация `filterPhotoIds` в `MapViewModel` с пересборкой GeoJSON и гистограммы на `Dispatchers.Default`, баннер активного фильтра в `MapScreen` и плавная перефокусировка камеры через `cameraFocusVersion`. *Проверка:* выбор подмножества перестраивает карту, бублики и гистограмму (вплоть до переключения на месяцы), переживает поворот экрана и сбрасывается к полной галерее при перезапуске приложения.
 
 ---
 
