@@ -2,6 +2,9 @@
 package com.example.photomap.ui.map
 
 import android.graphics.RectF
+import android.view.Gravity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +41,8 @@ import kotlin.math.roundToInt
 private const val MAX_CLUSTER_LEAVES = 200L
 private const val UNCLUSTERED_TARGET_ZOOM = 15.0
 private const val CLUSTER_SPRITE_BASE_SIZE_DP = 56
+private const val COMPASS_MARGIN_START_DP = 16
+private const val COMPASS_MARGIN_TOP_EXTRA_DP = 16
 
 @Composable
 fun PhotoMapView(
@@ -63,6 +68,9 @@ fun PhotoMapView(
     val hitRadiusPx = with(density) { 18.dp.toPx() }
     val boundsPaddingPx = with(density) { 64.dp.toPx().toInt() }
     val clusterSpriteSizePx = with(density) { CLUSTER_SPRITE_BASE_SIZE_DP.dp.toPx().roundToInt() }
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+    val compassStartMarginPx = with(density) { COMPASS_MARGIN_START_DP.dp.toPx().roundToInt() }
+    val compassTopMarginPx = statusBarTopPx + with(density) { COMPASS_MARGIN_TOP_EXTRA_DP.dp.toPx().roundToInt() }
 
     val latestFeatureCollection by rememberUpdatedState(featureCollection)
     val latestAvailableYears by rememberUpdatedState(availableYears)
@@ -253,6 +261,17 @@ fun PhotoMapView(
             mapView.removeOnStyleImageMissingListener(imageMissingListener)
             donutImageCache.clear()
         }
+    }
+
+    LaunchedEffect(mapLibreMap, compassStartMarginPx, compassTopMarginPx) {
+        val uiSettings = mapLibreMap?.uiSettings ?: return@LaunchedEffect
+        uiSettings.compassGravity = Gravity.TOP or Gravity.START
+        uiSettings.setCompassMargins(
+            compassStartMarginPx,
+            compassTopMarginPx,
+            0,
+            0,
+        )
     }
 
     LaunchedEffect(mapLibreMap, featureCollection, availableYears) {
