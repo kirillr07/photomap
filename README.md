@@ -7,13 +7,11 @@
 
 Локальное Android-приложение для визуализации фотографий из галереи на интерактивной карте по GPS-метаданным EXIF. Индексация, парсинг координат и кэширование выполняются полностью на устройстве без отправки фотографий и метаданных на сервер.
 
-<!-- Раскомментируйте блок ниже, когда добавите скриншоты в docs/screenshots/
 ## Скриншоты
 
-| Карта и кластеры | Просмотр фото | Сетка точки и гистограмма |
+| Карта и кластеры | Просмотр фото | Выбор фото |
 | :---: | :---: | :---: |
-| ![Map](docs/screenshots/map.png) | ![Preview](docs/screenshots/preview.png) | ![Grid](docs/screenshots/grid.png) |
--->
+| <img src="docs/screenshots/map.jpg" alt="Map" height="420" /> | <img src="docs/screenshots/preview.jpg" alt="Preview" height="420" /> | <img src="docs/screenshots/choice.jpg" alt="Photo Selection" height="420" /> |
 
 ## Возможности
 
@@ -25,6 +23,10 @@
 - **Просмотр фотографий (`ModalBottomSheet` + Coil 3):**
     - одиночный снимок: ленивое превью с ограничением декодирования (`1200 px`), дата/время съёмки, GPS-координаты и кнопка «Открыть в галерее»;
     - несколько фото в одной координате или неразделимый кластер: 3-колоночная сетка миниатюр (`300×300 px`) с переходом к просмотру отдельного кадра.
+- **Выбор ограниченного набора фотографий (`PhotoSelectionSheet`):**
+    - после выдачи доступа ко всей галерее можно в любой момент выбрать конкретные снимки для отображения на карте прямо внутри приложения (3-колоночная сетка только фото с GPS, миниатюры `300×300 px` через Coil 3 и метки года в цветах палитры);
+    - применение выборки мгновенно перестраивает кластеры, одиночные точки и гистограмму на `Dispatchers.Default` без повторного чтения EXIF и плавно наводит камеру на выбранные кадры;
+    - фильтр действует в рамках текущей сессии и сбрасывается к показу всех фото при повторном запуске приложения (или кнопкой «Сбросить» в верхнем баннере).
 - **Гистограмма времени на Compose `Canvas`:**
     - автоматически показывает распределение **по годам** (если фото за 2+ года) или **по 12 месяцам** (если все фото с GPS сделаны в одном году);
     - использует единую с картой палитру `YearColorPalette` и служит цветовой легендой;
@@ -54,7 +56,7 @@
 URL стиля и ключи тайл-провайдера не хранятся в Git. Добавьте в корневой файл `local.properties` (рядом с `sdk.dir`) строку:
 
 ```properties
-photomap.mapStyleUrl=[https://demotiles.maplibre.org/style.json](https://demotiles.maplibre.org/style.json)
+photomap.mapStyleUrl=https://demotiles.maplibre.org/style.json
 ```
 
 > При отсутствии ключа `photomap.mapStyleUrl` проект всё равно соберётся, а приложение покажет понятный статус-баннер поверх экрана.
@@ -99,7 +101,7 @@ app/src/main/
     │   ├── map/                    # MapScreen, PhotoMapView, PhotoMapLayers,
     │   │                           # ClusterDonutSpec, ClusterDonutRenderer
     │   ├── permissions/            # PhotoPermissions (API 24–34+)
-    │   ├── sheet/                  # PhotoBottomSheet, PhotoSheetUtils (Coil 3)
+    │   ├── sheet/                  # PhotoBottomSheet, PhotoSelectionSheet, PhotoSheetUtils (Coil 3)
     │   ├── state/                  # MapViewModel, MapUiState
     │   ├── timeline/               # PhotoHistogramCard (Compose Canvas)
     │   └── theme/                  # Тема и типографика Material 3
