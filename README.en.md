@@ -122,7 +122,7 @@ Business logic is extracted into pure Kotlin with no Android `Context` dependenc
 
 ## Architecture & Privacy
 
-- **No `Bitmap` in UI state:** RAM holds only the `PhotoItem` metadata index; previews are decoded lazily via Coil 3, and compact cluster donut sprites are generated strictly inside the `MapView` renderer with an LRU cap (`ClusterDonutImageCache`, up to 120 icons).
+- **No `Bitmap` in UI state:** RAM holds only the `PhotoItem` metadata index; previews are decoded lazily via Coil 3, and compact cluster donut sprites are generated strictly inside the `MapView` renderer with an LRU cap (`ClusterDonutImageCache`, up to 200 icons).
 - **Heavy work off the Main thread:** `MediaStore`, EXIF, and Room operations run on `Dispatchers.IO`, while GeoJSON construction and histogram aggregation run on `Dispatchers.Default`.
 - **Local processing:** network requests are used solely by MapLibre to fetch map tiles and styles.
 
