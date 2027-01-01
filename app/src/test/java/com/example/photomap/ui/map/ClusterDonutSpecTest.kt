@@ -16,8 +16,22 @@ class ClusterDonutSpecTest {
         assertNull(ClusterDonutSpec.parseSlices("road-shield"))
         assertNull(ClusterDonutSpec.parseSlices(""))
         assertNull(ClusterDonutSpec.parseSlices("cluster-donut:1-2-3"))
-        assertNull(ClusterDonutSpec.parseSlices("cluster-donut:0-0-0-0-abc-0-0-0-0-0-0"))
-        assertNull(ClusterDonutSpec.parseSlices("cluster-donut:0-0-0-0--1-0-0-0-0-0-0"))
+        val invalidTokenParts = MutableList(YearColorPalette.TOTAL_SLOTS) { "0" }.apply {
+            this[4] = "abc"
+        }
+        assertNull(
+            ClusterDonutSpec.parseSlices(
+                ClusterDonutSpec.ICON_PREFIX + invalidTokenParts.joinToString("-"),
+            ),
+        )
+        val negativeParts = MutableList(YearColorPalette.TOTAL_SLOTS) { "0" }.apply {
+            this[4] = "-1"
+        }
+        assertNull(
+            ClusterDonutSpec.parseSlices(
+                ClusterDonutSpec.ICON_PREFIX + negativeParts.joinToString("-"),
+            ),
+        )
     }
 
     @Test
@@ -59,7 +73,11 @@ class ClusterDonutSpecTest {
 
     @Test
     fun parseSlices_acceptsDecimalWeightStringsAndAllZeroFallback() {
-        val decimalId = "cluster-donut:5.0-0.0-5.0-0.0-0.0-0.0-0.0-0.0-0.0-0.0-0.0"
+        val decimalParts = MutableList(YearColorPalette.TOTAL_SLOTS) { "0.0" }.apply {
+            this[0] = "5.0"
+            this[2] = "5.0"
+        }
+        val decimalId = ClusterDonutSpec.ICON_PREFIX + decimalParts.joinToString("-")
         val decimalSlices = ClusterDonutSpec.parseSlices(decimalId)!!
         assertEquals(2, decimalSlices.size)
         assertEquals(180f, decimalSlices[0].sweepAngle, 1e-3f)

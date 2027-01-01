@@ -7,6 +7,7 @@ import com.example.photomap.data.timeline.YearColorPalette
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.SymbolLayer
@@ -58,7 +59,7 @@ object PhotoMapLayers {
     }
 
     /**
-     * Включает кластеризацию и регистрирует в C++-движке Supercluster 11 счётчиков (c0..c10),
+     * Включает кластеризацию и регистрирует в C++-движке Supercluster 21 счётчик (c0..c20),
      * которые суммируют количество снимков каждого цветового слота внутри каждого кластера.
      */
     private fun buildClusterOptions(): GeoJsonOptions {
@@ -140,8 +141,8 @@ object PhotoMapLayers {
     }
 
     /**
-     * Динамически собирает ID спрайта "cluster-donut:w0-w1-...-w10" прямо в MapLibre.
-     * Доли каждого цвета квантуются до 0..10, чтобы похожие кластеры переиспользовали один спрайт.
+     * Динамически собирает ID спрайта "cluster-donut:w0-w1-...-w20" прямо в MapLibre.
+     * Доли каждого цвета квантуются до 0..20, чтобы похожие кластеры переиспользовали один спрайт.
      */
     private fun buildClusterDonutIconExpression(): Expression {
         val totalPoints = Expression.toNumber(
@@ -191,6 +192,8 @@ object PhotoMapLayers {
                 PropertyFactory.textField(Expression.get("point_count_abbreviated")),
                 PropertyFactory.textSize(12.5f),
                 PropertyFactory.textColor(CLUSTER_COUNT_TEXT_COLOR),
+                PropertyFactory.textAnchor(Property.TEXT_ANCHOR_CENTER),
+                PropertyFactory.textOffset(arrayOf(0f, 0.17f)),
                 PropertyFactory.textAllowOverlap(true),
                 PropertyFactory.textIgnorePlacement(true),
             )

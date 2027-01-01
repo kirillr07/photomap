@@ -95,7 +95,7 @@ object ClusterDonutRenderer {
 class ClusterDonutImageCache(
     private val spriteSizePx: Int,
     private val density: Float,
-    private val maxEntries: Int = 120,
+    private val maxEntries: Int = 200,
 ) {
     // accessOrder = true: при каждом обращении запись переносится в конец очереди (свежая)
     private val lruKeys = LinkedHashMap<String, Unit>(maxEntries + 1, 0.75f, true)

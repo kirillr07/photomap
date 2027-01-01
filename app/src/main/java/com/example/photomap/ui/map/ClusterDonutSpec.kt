@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 object ClusterDonutSpec {
 
     const val ICON_PREFIX = "cluster-donut:"
-    const val QUANTIZATION_STEPS = 10
+    const val QUANTIZATION_STEPS = 20
 
     data class DonutSlice(
         val slot: Int,
@@ -21,7 +21,7 @@ object ClusterDonutSpec {
     fun isDonutIconId(iconId: String): Boolean = iconId.startsWith(ICON_PREFIX)
 
     /**
-     * Собирает канонический ID иконки вида "cluster-donut:0-0-0-0-5-5-0-0-0-0-0".
+     * Собирает канонический ID иконки вида "cluster-donut:w0-w1-...-w20" (21 вес по числу слотов).
      */
     fun buildIconId(weights: IntArray): String {
         require(weights.size == YearColorPalette.TOTAL_SLOTS) {
